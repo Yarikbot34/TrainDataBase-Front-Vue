@@ -13,6 +13,7 @@ import {
   getStations,
   updateStation
 } from "../../api/stationsApi";
+import { downloadStationsFile, importStationsFile } from "../../api/stationsFilesApi";
 
 const stations = ref([]);
 const loading = ref(false);
@@ -39,6 +40,9 @@ const notification = ref("");
 const notificationType = ref("success");
 const sortKey = ref("id");
 const sortDirection = ref("asc");
+const importing = ref(false);
+const downloading = ref(false);
+const importInput = ref(null);
 
 let notificationTimer = null;
 
@@ -94,13 +98,13 @@ function extractStations(payload) {
   return [];
 }
 
-function validateStation(form) {
+function validateStation(form, { classRequired = true } = {}) {
   const name = String(form.name ?? "").trim();
   const stationClass = String(form.class ?? "").trim();
 
   if (!name) return "Введите название станции.";
   if (name.length > 200) return "Название станции не может быть длиннее 200 символов.";
-  if (!stationClass) return "Введите класс станции.";
+  if (classRequired && !stationClass) return "Введите класс станции.";
   if (stationClass.length > 50) return "Класс станции не может быть длиннее 50 символов.";
 
   return "";
@@ -124,14 +128,14 @@ async function loadStations() {
 }
 
 async function submitAdd() {
-  addError.value = validateStation(addForm.value);
+  addError.value = validateStation(addForm.value, { classRequired: false });
   if (addError.value || isAdding.value) return;
 
   isAdding.value = true;
   try {
     await addStation({
       name: addForm.value.name.trim(),
-      class: addForm.value.class.trim()
+      class: addForm.value.class.trim() || "Не указан"
     });
     addForm.value = { name: "", class: "" };
     await loadStations();
@@ -142,6 +146,46 @@ async function submitAdd() {
         : "Не удалось добавить станцию.";
   } finally {
     isAdding.value = false;
+  }
+}
+
+async function downloadStations() {
+  if (downloading.value) return;
+  downloading.value = true;
+  try {
+    const blob = await downloadStationsFile();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "stations.tdbl";
+    link.click();
+    URL.revokeObjectURL(url);
+    showNotification("Файл со станциями скачан.");
+  } catch (exception) {
+    showNotification(exception.message || "Не удалось скачать станции.", "error");
+  } finally {
+    downloading.value = false;
+  }
+}
+
+async function onImportSelected(event) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file || importing.value) return;
+  if (!file.name.toLocaleLowerCase("ru").endsWith(".tdbl")) {
+    showNotification("Выберите файл с расширением .tdbl.", "error");
+    return;
+  }
+
+  importing.value = true;
+  try {
+    await importStationsFile(file);
+    await loadStations();
+    showNotification("Станции успешно импортированы.");
+  } catch (exception) {
+    showNotification(exception.message || "Не удалось импортировать станции.", "error");
+  } finally {
+    importing.value = false;
   }
 }
 
@@ -227,7 +271,7 @@ async function confirmDelete() {
     await deleteStation(deletingStation.value.id);
     const deletedId = deletingStation.value.id;
     stations.value = stations.value.filter((station) => station.id !== deletedId);
-    closeDelete();
+    deletingStation.value = null;
     showNotification("Станция удалена.");
   } catch (exception) {
     deleteError.value = exception instanceof Error
@@ -369,6 +413,16 @@ onBeforeUnmount(() => {
           </tbody>
         </table>
       </div>
+
+      <div class="stations-file-actions">
+        <button class="reset-button" type="button" :disabled="downloading" @click="downloadStations">
+          {{ downloading ? "Скачивание…" : "Выгрузить станции" }}
+        </button>
+        <input ref="importInput" class="visually-hidden" type="file" accept=".tdbl" @change="onImportSelected" />
+        <button class="upload-button" type="button" :disabled="importing" @click="importInput?.click()">
+          {{ importing ? "Импортирование…" : "Импорт станций" }}
+        </button>
+      </div>
     </section>
 
     <div v-if="contextMenu.visible" ref="contextMenuElement" class="stations-context-menu" :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }" @click.stop>
@@ -436,6 +490,7 @@ onBeforeUnmount(() => {
 .stations-toolbar > div { flex: 1 1 auto; }
 .stations-search { width: min(100%, 280px); }
 .stations-table-container { max-height: calc(100vh - 310px); min-height: 260px; overflow: auto; }
+.stations-file-actions { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 22px; border-top: 1px solid var(--border); background: #fbfcff; }
 .stations-table { width: 100%; min-width: 620px; border-spacing: 0; border-collapse: separate; color: var(--text-primary); font-size: 14px; }
 .stations-table th, .stations-table td { padding: 11px 16px; border-right: 1px solid var(--table-border); border-bottom: 1px solid var(--table-border); text-align: left; vertical-align: middle; }
 .stations-table tr > *:last-child { border-right: 0; }
@@ -471,5 +526,5 @@ onBeforeUnmount(() => {
 .stations-modal__actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 4px; }
 .station-delete-button { min-height: 43px; padding: 0 18px; color: #fff; border: 1px solid #b42318; border-radius: 9px; background: #b42318; cursor: pointer; }
 .station-delete-button:hover:not(:disabled) { background: #912018; }
-@media (max-width: 700px) { .stations-add-form, .stations-toolbar { align-items: stretch; flex-direction: column; padding: 16px; } .stations-field, .stations-search { width: 100%; min-width: 0; } .stations-add-form .upload-button { width: 100%; } .stations-modal { align-items: end; padding: 0; } .stations-modal__dialog { width: 100%; border-radius: 14px 14px 0 0; } }
+@media (max-width: 700px) { .stations-add-form, .stations-toolbar { align-items: stretch; flex-direction: column; padding: 16px; } .stations-field, .stations-search { width: 100%; min-width: 0; } .stations-add-form .upload-button { width: 100%; } .stations-file-actions { flex-direction: column; padding: 16px; } .stations-file-actions button { width: 100%; } .stations-modal { align-items: end; padding: 0; } .stations-modal__dialog { width: 100%; border-radius: 14px 14px 0 0; } }
 </style>
