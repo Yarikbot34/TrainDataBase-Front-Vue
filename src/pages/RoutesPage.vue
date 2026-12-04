@@ -5,7 +5,7 @@ import {
   ref
 } from "vue";
 
-import FilterCombobox from "../components/FilterCombobox.vue";
+import FilterComboboxV2 from "../components/FilterComboboxV2.vue";
 import PeriodModal from "../components/PeriodModal.vue";
 import RecordDescriptionModal from
       "../components/RecordDescriptionModal.vue";
@@ -175,9 +175,9 @@ const selectedRequestId = ref(0);
 
 const searchQuery = ref("");
 
-const selectedNumber = ref("");
-const selectedStationFrom = ref("");
-const selectedStationTo = ref("");
+const selectedNumbers = ref([]);
+const selectedStationsFrom = ref([]);
+const selectedStationsTo = ref([]);
 
 const numberOptions = ref([]);
 const stationOptions = ref([]);
@@ -302,7 +302,7 @@ const filteredRoutes = computed(() => {
           ""
       ).toLocaleLowerCase("ru");
 
-      return routeNumber.includes(query);
+      return routeNumber === query;
     });
   }
 
@@ -323,9 +323,9 @@ const filteredRoutes = computed(() => {
 
 const hasActiveFilters = computed(() => {
   return Boolean(
-      selectedNumber.value ||
-      selectedStationFrom.value ||
-      selectedStationTo.value ||
+      selectedNumbers.value.length > 0 ||
+      selectedStationsFrom.value.length > 0 ||
+      selectedStationsTo.value.length > 0 ||
       selectedPeriod.value.length > 0
   );
 });
@@ -494,17 +494,11 @@ function buildFilterRequest() {
             }))
             : null,
 
-    number: selectedNumber.value
-        ? String(selectedNumber.value)
-        : null,
+    numbers: selectedNumbers.value.map(String),
 
-    stationFrom: selectedStationFrom.value
-        ? String(selectedStationFrom.value)
-        : null,
+    stationsFrom: selectedStationsFrom.value.map(String),
 
-    stationTo: selectedStationTo.value
-        ? String(selectedStationTo.value)
-        : null
+    stationsTo: selectedStationsTo.value.map(String)
   };
 }
 
@@ -594,9 +588,9 @@ function normalizePeriods(payload) {
 }
 
 function resetFilters() {
-  selectedNumber.value = "";
-  selectedStationFrom.value = "";
-  selectedStationTo.value = "";
+  selectedNumbers.value = [];
+  selectedStationsFrom.value = [];
+  selectedStationsTo.value = [];
   selectedPeriod.value = [];
   searchQuery.value = "";
 
@@ -958,24 +952,24 @@ const metricGroups = Object.freeze([
               </button>
             </div>
 
-            <FilterCombobox
-                v-model="selectedNumber"
+            <FilterComboboxV2
+                v-model="selectedNumbers"
                 :options="numberOptions"
                 label="Номер маршрута"
                 all-text="Все номера"
                 placeholder="Поиск номера маршрута"
                 @change="loadRoutes" />
 
-            <FilterCombobox
-                v-model="selectedStationFrom"
+            <FilterComboboxV2
+                v-model="selectedStationsFrom"
                 :options="stationOptions"
                 label="Станция отправления"
                 all-text="Все станции"
                 placeholder="Поиск станции отправления"
                 @change="loadRoutes" />
 
-            <FilterCombobox
-                v-model="selectedStationTo"
+            <FilterComboboxV2
+                v-model="selectedStationsTo"
                 :options="stationOptions"
                 label="Станция прибытия"
                 all-text="Все станции"

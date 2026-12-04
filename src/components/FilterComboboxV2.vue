@@ -13,6 +13,7 @@ const emit = defineEmits(["update:modelValue", "change"]);
 const isOpen = ref(false);
 const search = ref("");
 const rootElement = ref(null);
+const optionCollator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
 
 const normalizedOptions = computed(() => props.options.map((option) => {
   if (typeof option === "string" || typeof option === "number") {
@@ -23,7 +24,9 @@ const normalizedOptions = computed(() => props.options.map((option) => {
     value: String(option.value ?? option.id ?? option.number ?? option.name ?? ""),
     label: String(option.label ?? option.name ?? option.title ?? option.number ?? option.value ?? "")
   };
-}).filter((option) => option.value));
+})
+    .filter((option) => option.value)
+    .sort((first, second) => optionCollator.compare(first.label, second.label)));
 
 const filteredOptions = computed(() => {
   const query = search.value.trim().toLocaleLowerCase("ru");

@@ -46,6 +46,7 @@ const emit = defineEmits([
 const isOpen = ref(false);
 const search = ref("");
 const rootElement = ref(null);
+const optionCollator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
 
 const normalizedOptions = computed(() => {
   return props.options
@@ -79,7 +80,8 @@ const normalizedOptions = computed(() => {
           )
         };
       })
-      .filter((option) => option.value !== "");
+      .filter((option) => option.value !== "")
+      .sort((first, second) => optionCollator.compare(first.label, second.label));
 });
 
 const filteredOptions = computed(() => {
