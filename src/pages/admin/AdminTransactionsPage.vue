@@ -1,11 +1,13 @@
 <script setup>
 import {
   computed,
+  nextTick,
   onMounted,
+  onUnmounted,
   ref
 } from "vue";
 
-import FilterCombobox from "../../components/FilterCombobox.vue";
+import FilterComboboxV2 from "../../components/FilterComboboxV2.vue";
 import PeriodModal from "../../components/PeriodModal.vue";
 
 import { getWrittenPeriods } from "../../api/routesApi";
@@ -20,6 +22,9 @@ import {
 import "../../assets/site.css";
 
 const transactions = ref([]);
+const userNameOptions = ref([]);
+const contextMenu = ref(null);
+const contextMenuElement = ref(null);
 const transactionTypes = ref([]);
 const availablePeriods = ref([]);
 
@@ -27,8 +32,8 @@ const loading = ref(false);
 const error = ref("");
 
 const selectedPeriod = ref([]);
-const selectedUserName = ref("");
-const selectedTransactionType = ref("");
+const selectedUserNames = ref([]);
+const selectedTransactionTypes = ref([]);
 const createdDate = ref("");
 
 const showPeriodModal = ref(false);
@@ -47,6 +52,7 @@ const notification = ref("");
 const notificationType = ref("success");
 
 let notificationTimer = null;
+let transactionsRequestId = 0;
 
 const monthNames = Object.freeze([
   "",
@@ -64,23 +70,6 @@ const monthNames = Object.freeze([
   "Декабрь"
 ]);
 
-const userNameOptions = computed(() => {
-  return [...new Set(
-      transactions.value
-          .map((transaction) => {
-            return String(transaction.userName ?? "").trim();
-          })
-          .filter(Boolean)
-  )]
-      .sort((first, second) => {
-        return first.localeCompare(second, "ru");
-      })
-      .map((userName) => ({
-        value: userName,
-        label: userName
-      }));
-});
-
 const transactionTypeOptions = computed(() => {
   return transactionTypes.value.map((transactionType) => ({
     value: transactionType,
@@ -91,8 +80,8 @@ const transactionTypeOptions = computed(() => {
 const hasActiveFilters = computed(() => {
   return Boolean(
       selectedPeriod.value.length ||
-      selectedUserName.value ||
-      selectedTransactionType.value ||
+      selectedUserNames.value.length ||
+      selectedTransactionTypes.value.length ||
       createdDate.value
   );
 });
@@ -103,15 +92,15 @@ const filteredTransactions = computed(() => {
   return transactions.value
       .filter((transaction) => {
         if (
-            selectedUserName.value &&
-            String(transaction.userName ?? "") !== selectedUserName.value
+            selectedUserNames.value.length &&
+            !selectedUserNames.value.includes(String(transaction.userName ?? "").trim())
         ) {
           return false;
         }
 
         if (
-            selectedTransactionType.value &&
-            transaction.transactionType !== selectedTransactionType.value
+            selectedTransactionTypes.value.length &&
+            !selectedTransactionTypes.value.includes(transaction.transactionType)
         ) {
           return false;
         }
@@ -340,9 +329,7 @@ function buildFilters() {
   }
 
   return {
-    userNames: selectedUserName.value
-        ? [selectedUserName.value]
-        : [],
+    userNames: selectedUserNames.value,
 
     periods: selectedPeriod.value.map((item) => ({
       year: Number(item.year),
@@ -352,9 +339,7 @@ function buildFilters() {
     startDate,
     endDate,
 
-    transactionTypes: selectedTransactionType.value
-        ? [selectedTransactionType.value]
-        : []
+    transactionTypes: selectedTransactionTypes.value
   };
 }
 
@@ -370,14 +355,28 @@ function showNotification(message, type = "success") {
 }
 
 async function loadTransactions() {
+  closeContextMenu();
+  const requestId = ++transactionsRequestId;
+  const filters = buildFilters();
+  const isUnfiltered = !hasActiveFilters.value;
   loading.value = true;
   error.value = "";
 
   try {
-    const payload = await getTransactions(buildFilters());
+    const payload = await getTransactions(filters);
+    if (requestId !== transactionsRequestId) return;
 
     transactions.value = extractItems(payload).sort(sortTransactions);
+    const userNames = transactions.value
+        .map((transaction) => String(transaction.userName ?? "").trim())
+        .filter(Boolean);
+
+    userNameOptions.value = [...new Set(
+      isUnfiltered ? userNames : [...userNameOptions.value, ...userNames]
+    )];
   } catch (exception) {
+    if (requestId !== transactionsRequestId) return;
+
     console.error("Ошибка загрузки транзакций:", exception);
 
     error.value = exception instanceof Error
@@ -389,7 +388,7 @@ async function loadTransactions() {
         "error"
     );
   } finally {
-    loading.value = false;
+    if (requestId === transactionsRequestId) loading.value = false;
   }
 }
 
@@ -425,14 +424,41 @@ async function handleFilterChange() {
 
 async function resetFilters() {
   selectedPeriod.value = [];
-  selectedUserName.value = "";
-  selectedTransactionType.value = "";
+  selectedUserNames.value = [];
+  selectedTransactionTypes.value = [];
   createdDate.value = "";
 
   await loadTransactions();
 }
 
+async function openContextMenu(event, transaction) {
+  const { clientX, clientY } = event;
+  const menu = { transaction, x: clientX, y: clientY };
+  contextMenu.value = menu;
+  await nextTick();
+
+  const activeMenu = contextMenu.value;
+  if (!activeMenu || !contextMenuElement.value) return;
+
+  const { width, height } = contextMenuElement.value.getBoundingClientRect();
+  activeMenu.x = Math.max(0, Math.min(clientX, window.innerWidth - width - 8));
+  activeMenu.y = Math.max(0, Math.min(clientY, window.innerHeight - height - 8));
+}
+
+function closeContextMenu() {
+  contextMenu.value = null;
+}
+
+function closeContextMenuOutside(event) {
+  if (!contextMenuElement.value?.contains(event.target)) closeContextMenu();
+}
+
+function handleContextMenuEscape(event) {
+  if (event.key === "Escape") closeContextMenu();
+}
+
 function openDescriptionModal(transaction) {
+  closeContextMenu();
   editableTransaction.value = transaction;
   newDescription.value = transaction.description ?? "";
   descriptionError.value = "";
@@ -496,6 +522,7 @@ async function saveDescription() {
 }
 
 function openDeleteModal(transaction) {
+  closeContextMenu();
   if (!canDeleteObjects(transaction)) {
     return;
   }
@@ -553,10 +580,21 @@ async function confirmDeleteObjects() {
 }
 
 onMounted(async () => {
+  document.addEventListener("pointerdown", closeContextMenuOutside);
+  document.addEventListener("keydown", handleContextMenuEscape);
+  window.addEventListener("scroll", closeContextMenu, true);
+  window.addEventListener("resize", closeContextMenu);
   await Promise.all([
     loadFilterOptions(),
     loadTransactions()
   ]);
+});
+
+onUnmounted(() => {
+  document.removeEventListener("pointerdown", closeContextMenuOutside);
+  document.removeEventListener("keydown", handleContextMenuEscape);
+  window.removeEventListener("scroll", closeContextMenu, true);
+  window.removeEventListener("resize", closeContextMenu);
 });
 </script>
 
@@ -633,18 +671,16 @@ onMounted(async () => {
           </button>
         </div>
 
-        <FilterCombobox
-            v-model="selectedUserName"
+        <FilterComboboxV2
+            v-model="selectedUserNames"
             label="Пользователь"
-            placeholder="Все пользователи"
             all-text="Все пользователи"
             :options="userNameOptions"
             @change="handleFilterChange" />
 
-        <FilterCombobox
-            v-model="selectedTransactionType"
+        <FilterComboboxV2
+            v-model="selectedTransactionTypes"
             label="Тип транзакции"
-            placeholder="Все типы"
             all-text="Все типы"
             :options="transactionTypeOptions"
             @change="handleFilterChange" />
@@ -685,15 +721,12 @@ onMounted(async () => {
             <th>Получено объектов</th>
             <th>Тип транзакции</th>
             <th>Описание</th>
-            <th class="transactions-table__actions-header">
-              Действия
-            </th>
           </tr>
           </thead>
 
           <tbody>
           <tr v-if="loading">
-            <td class="transactions-state-cell" colspan="8">
+            <td class="transactions-state-cell" colspan="7">
               <div class="loading-state">
                 <span class="spinner"></span>
                 Загрузка транзакций…
@@ -702,7 +735,7 @@ onMounted(async () => {
           </tr>
 
           <tr v-else-if="error">
-            <td class="transactions-state-cell" colspan="8">
+            <td class="transactions-state-cell" colspan="7">
               <div class="error-state">
                 <strong>Ошибка загрузки</strong>
                 <span>{{ error }}</span>
@@ -717,7 +750,7 @@ onMounted(async () => {
           </tr>
 
           <tr v-else-if="filteredTransactions.length === 0">
-            <td class="transactions-state-cell" colspan="8">
+            <td class="transactions-state-cell" colspan="7">
               Транзакции не найдены.
             </td>
           </tr>
@@ -725,7 +758,8 @@ onMounted(async () => {
           <tr
               v-for="transaction in filteredTransactions"
               v-else
-              :key="transaction.id">
+              :key="transaction.id"
+              @contextmenu.prevent="openContextMenu($event, transaction)">
             <td class="transaction-date-cell">
               {{ formatDateTime(transaction.dateCreated) }}
             </td>
@@ -755,23 +789,6 @@ onMounted(async () => {
             <td class="transaction-description-cell">
               {{ transaction.description || "—" }}
             </td>
-
-            <td class="transaction-actions-cell">
-              <button
-                  class="transaction-action-button"
-                  type="button"
-                  @click="openDescriptionModal(transaction)">
-                Редактировать описание
-              </button>
-
-              <button
-                  v-if="canDeleteObjects(transaction)"
-                  class="transaction-action-button transaction-action-button--danger"
-                  type="button"
-                  @click="openDeleteModal(transaction)">
-                Удалить полученные объекты
-              </button>
-            </td>
           </tr>
           </tbody>
         </table>
@@ -779,6 +796,26 @@ onMounted(async () => {
     </section>
 
     <Teleport to="body">
+      <div
+          v-if="contextMenu"
+          ref="contextMenuElement"
+          class="transactions-context-menu"
+          :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+          @contextmenu.prevent>
+        <button
+            class="transaction-action-button"
+            type="button"
+            @click="openDescriptionModal(contextMenu.transaction)">
+          Редактировать описание
+        </button>
+        <button
+            v-if="canDeleteObjects(contextMenu.transaction)"
+            class="transaction-action-button transaction-action-button--danger"
+            type="button"
+            @click="openDeleteModal(contextMenu.transaction)">
+          Удалить полученные объекты
+        </button>
+      </div>
       <div
           v-if="editableTransaction"
           class="transaction-modal"

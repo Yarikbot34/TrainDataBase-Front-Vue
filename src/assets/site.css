@@ -3726,7 +3726,12 @@ button {
   min-width: 175px;
 }
 
-.transactions-table th:nth-child(2), .transactions-table th:nth-child(3) {
+.transactions-table th:nth-child(2) {
+  width: 100px;
+  min-width: 100px;
+}
+
+.transactions-table th:nth-child(3) {
   width: 80px;
   min-width: 80px;
 }
@@ -3742,12 +3747,12 @@ button {
 }
 
 .transactions-table th:nth-child(6) {
-  min-width: 280px;
+  width: 170px;
+  min-width: 170px;
 }
 
-.transactions-table__actions-header {
-  width: 245px;
-  min-width: 245px;
+.transactions-table th:nth-child(7) {
+  min-width: 370px;
 }
 
 .transaction-date-cell {
@@ -3756,49 +3761,46 @@ button {
 }
 
 .transaction-description-cell {
-  min-width: 280px;
   text-align: left !important;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.transaction-actions-cell {
-  display: flex;
-  min-width: 245px;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
+.transactions-context-menu {
+  position: fixed;
+  z-index: 1500;
+  width: min(250px, 100vw);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgb(29 49 84 / 18%);
 }
 
 .transaction-action-button {
-  min-height: 34px;
-  padding: 0 10px;
-  color: var(--accent-dark);
-  border: 1px solid #a9c9f7;
-  border-radius: 7px;
-  background: #ffffff;
-  font-size: 12px;
-  font-weight: 650;
+  display: block;
+  width: 100%;
+  padding: 11px 13px;
+  color: var(--text-primary);
+  border: 0;
+  background: #fff;
+  text-align: left;
+  font-size: 13px;
   cursor: pointer;
-  transition:
-          background-color 150ms ease,
-          border-color 150ms ease;
 }
 
 .transaction-action-button:hover {
-  border-color: var(--accent);
   background: var(--accent-light);
+  color: var(--accent-dark);
 }
 
 .transaction-action-button--danger {
   color: #b42318;
-  border-color: #f0b7b2;
 }
 
 .transaction-action-button--danger:hover {
-  border-color: #d92d20;
   background: #fff1f0;
+  color: #b42318;
 }
 
 .transaction-type-badge {
@@ -3812,7 +3814,7 @@ button {
   background: var(--accent-light);
   font-size: 12px;
   font-weight: 650;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .transactions-state-cell {
